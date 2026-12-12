@@ -45,6 +45,10 @@ final class BleTransport implements Transport {
     }
 
     @Override public void open() throws IOException {
+        failure = null;                                  // si può riaprire
+        ready.drainPermits();
+        written.drainPermits();
+        received.clear();
         gatt = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE);
         await(ready, "Connessione BLE scaduta");
         if (failure != null) throw new IOException(failure);

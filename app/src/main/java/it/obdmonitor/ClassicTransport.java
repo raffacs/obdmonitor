@@ -24,6 +24,7 @@ final class ClassicTransport implements Transport {
     }
 
     @Override public void open() throws IOException {
+        closed = false;                                  // si può riaprire
         try {
             connect(device.createRfcommSocketToServiceRecord(SPP));
         } catch (IOException first) {

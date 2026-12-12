@@ -19,6 +19,9 @@ public class ObdTest {
         final java.io.ByteArrayOutputStream cmd = new java.io.ByteArrayOutputStream();
         final ArrayDeque<Integer> reply = new ArrayDeque<>();
         String protocol = "0";
+        String works = "5";
+        String dropOn = "";
+        boolean broken;
 
         final java.io.InputStream in = new java.io.InputStream() {
             public int available() { return reply.size(); }
@@ -26,15 +29,20 @@ public class ObdTest {
         };
 
         final java.io.OutputStream out = new java.io.OutputStream() {
-            public void write(int b) {
+            public void write(int b) throws java.io.IOException {
+                if (broken) throw new java.io.IOException("Broken pipe");
                 if (b != '\r') { cmd.write(b); return; }
                 String c = cmd.toString();
                 cmd.reset();
                 String r = "OK\r>";
                 if (c.startsWith("ATSP")) protocol = c.substring(4);
                 if (c.equals("0100")) {
+                    if (protocol.equals(dropOn)) {
+                        broken = true;
+                        throw new java.io.IOException("Broken pipe");
+                    }
                     r = protocol.equals("0") ? "SEARCHING..."            // mai il prompt
-                            : protocol.equals("5") ? "BUS INIT: OK\r4100183B8000\r>" : "UNABLE TO CONNECT\r>";
+                            : protocol.equals(works) ? "BUS INIT: OK\r4100183B8000\r>" : "UNABLE TO CONNECT\r>";
                 }
                 if (c.isEmpty()) r = "STOPPED\r>";
                 if (c.equals("ATDPN")) r = "5\r>";
@@ -107,6 +115,23 @@ public class ObdTest {
         check(elm.initialize(t -> { }).contains(0x0C), true);
         check(slow.protocol, "5");
         check(elm.trace().contains("0100 -> SEARCHING... [nessuna risposta completa"), true);
+
+        // il collegamento cade sul primo protocollo: ci si ricollega e si prova il successivo
+        final FakeElm flaky = new FakeElm();
+        flaky.dropOn = "6";
+        flaky.works = "7";
+        final int[] opened = {0};
+        Elm327 again = new Elm327(new Transport() {
+            public void open() { opened[0]++; flaky.broken = false; flaky.reply.clear(); }
+            public void close() { }
+            public java.io.InputStream in() { return flaky.in; }
+            public java.io.OutputStream out() { return flaky.out; }
+        });
+        again.searchTimeouts(100, 100);
+        check(again.initialize(t -> { }).contains(0x0C), true);
+        check(opened[0], 1);
+        check(flaky.protocol, "7");
+        check(again.trace().contains("0100 -> errore: Broken pipe"), true);
 
         // sessione completa con l'adattatore simulato
         final CompletableFuture<List<Pid>> ready = new CompletableFuture<>();

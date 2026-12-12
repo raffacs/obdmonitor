@@ -56,7 +56,7 @@ public final class Session extends Thread {
         try {
             listener.onStatus("Collegamento all'adattatore...");
             transport.open();
-            Elm327 elm = new Elm327(transport.in(), transport.out());
+            Elm327 elm = new Elm327(transport);
             elm327 = elm;
             Set<Integer> supported = elm.initialize(listener::onStatus);
             List<Pid> pids = new ArrayList<>();

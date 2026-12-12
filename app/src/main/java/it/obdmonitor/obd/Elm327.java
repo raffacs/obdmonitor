@@ -18,12 +18,18 @@ public final class Elm327 {
         Timeout(String message) { super(message); }
     }
 
-    /** Protocolli OBD-II dell'ELM327: prima i CAN, poi K-line, infine J1850. */
-    private static final String[] PROTOCOLS = {"6", "7", "8", "9", "5", "4", "3", "1", "2"};
-    private static final int TRACE_LINES = 60;
+    /**
+     * Protocolli in ordine di tentativo: prima i CAN, poi la ricerca automatica ("0"), che su alcuni
+     * cloni si blocca, infine K-line e J1850.
+     */
+    private static final String[] PROTOCOLS = {"6", "7", "8", "9", "0", "5", "4", "3", "1", "2"};
+    private static final int TRACE_LINES = 150;
+    private static final int MAX_DROPS = 3;
 
-    private final InputStream in;
-    private final OutputStream out;
+    private InputStream in;
+    private OutputStream out;
+    private Transport transport;                // serve solo per ricollegarsi
+    long reconnectPauseMs = 3000;
     private final Deque<String> trace = new ArrayDeque<>();
     private boolean can;
     private int timeouts;
@@ -35,13 +41,31 @@ public final class Elm327 {
         this.out = out;
     }
 
+    /** Come sopra, ma può riaprire il collegamento se cade durante la ricerca del protocollo. */
+    public Elm327(Transport transport) throws IOException {
+        this(transport.in(), transport.out());
+        this.transport = transport;
+    }
+
     /** Per i test: accorcia le attese della ricerca del protocollo. */
     public void searchTimeouts(long auto, long each) {
         autoSearchMs = auto;
         protocolMs = each;
+        reconnectPauseMs = each;
     }
 
     public String command(String cmd, long timeoutMs) throws IOException {
+        try {
+            return exchange(cmd, timeoutMs);
+        } catch (Timeout e) {
+            throw e;                                    // già annotato
+        } catch (IOException e) {
+            log(cmd, "errore: " + e.getMessage());
+            throw e;
+        }
+    }
+
+    private String exchange(String cmd, long timeoutMs) throws IOException {
         while (in.available() > 0) in.read();           // scarta residui
         send(cmd);
         StringBuilder sb = new StringBuilder();
@@ -95,15 +119,20 @@ public final class Elm327 {
 
     /** Inizializza l'adattatore e restituisce i PID supportati dall'auto. */
     public Set<Integer> initialize(Consumer<String> progress) throws IOException {
-        command("ATZ", 5000);
-        for (String c : new String[] {"ATE0", "ATL0", "ATS0", "ATH0", "ATAT1", "ATST96", "ATI", "ATRV"}) {
-            command(c, 3000);
-        }
-        progress.accept("Ricerca del protocollo dell'auto (può richiedere un paio di minuti)...");
-        Set<Integer> pids = probe("0", autoSearchMs);
-        for (int i = 0; i < PROTOCOLS.length && pids.isEmpty(); i++) {
-            progress.accept("Provo il protocollo " + (i + 1) + " di " + PROTOCOLS.length + "...");
-            pids = probe(PROTOCOLS[i], protocolMs);
+        setup();
+        Set<Integer> pids = new LinkedHashSet<>();
+        int drops = 0;
+        for (int n = 0; n < PROTOCOLS.length && pids.isEmpty(); n++) {
+            progress.accept("Provo il protocollo " + (n + 1) + " di " + PROTOCOLS.length
+                    + (PROTOCOLS[n].equals("0") ? " (ricerca automatica)..." : "..."));
+            try {
+                pids = probe(PROTOCOLS[n], PROTOCOLS[n].equals("0") ? autoSearchMs : protocolMs);
+            } catch (IOException e) {
+                // il collegamento è caduto: ci si ricollega e si passa al protocollo successivo
+                if (transport == null || ++drops > MAX_DROPS) throw e;
+                progress.accept("Collegamento perso, mi ricollego...");
+                reconnect();
+            }
         }
         if (pids.isEmpty()) {
             throw new IOException("La centralina non risponde con nessun protocollo");
@@ -115,6 +144,38 @@ public final class Elm327 {
         // "A6" = automatico, protocollo 6. Da 6 in su è CAN; una "A" da sola è CAN J1939.
         can = protocol.isEmpty() || "6789BC".indexOf(protocol.charAt(0)) >= 0;
         return pids;
+    }
+
+    private void setup() throws IOException {
+        command("ATZ", 5000);
+        for (String c : new String[] {"ATE0", "ATL0", "ATS0", "ATH0", "ATAT1", "ATST96", "ATI", "ATRV"}) {
+            command(c, 3000);
+        }
+    }
+
+    private void reconnect() throws IOException {
+        IOException last = null;
+        for (int attempt = 0; attempt < 3; attempt++) {
+            try {
+                transport.close();
+                Thread.sleep(reconnectPauseMs);
+                transport.open();
+                if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+                in = transport.in();
+                out = transport.out();
+                log("ricollegamento", "riuscito");
+                setup();
+                return;
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                transport.close();
+                throw new IOException("Interrotto");
+            } catch (IOException e) {
+                log("ricollegamento", "errore: " + e.getMessage());
+                last = e;
+            }
+        }
+        throw last;
     }
 
     private Set<Integer> probe(String protocol, long timeoutMs) throws IOException {
