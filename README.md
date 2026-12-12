@@ -1,1 +1,37 @@
-# obdmonitor
+# OBD Monitor
+
+App Android per leggere i parametri dell'auto con un adattatore ELM327 Bluetooth (classico o BLE).
+
+- Giri, velocità, temperature, carico, farfalla e altri dati: compaiono solo quelli che la tua auto fornisce
+- Tensione della batteria
+- Lettura e cancellazione dei codici guasto del motore
+- Modalità demo per provarla senza auto
+
+Richiede Android 7 o successivo.
+
+## Ottenere l'APK con GitHub (serve un account gratuito)
+
+1. Crea un repository su github.com (New repository).
+2. Carica tutti i file di questa cartella (Add file > Upload files, trascinando il contenuto).
+3. Controlla che esista `.github/workflows/build.yml`. Le cartelle che iniziano con il punto
+   spesso non vengono caricate: in quel caso usa Add file > Create new file, scrivi come nome
+   `.github/workflows/build.yml` e incolla il contenuto del file.
+4. Apri la scheda Actions, attendi il segno verde di "Compila APK" e scarica `OBDMonitor-apk`.
+5. Estrai lo zip, copia `app-debug.apk` sul telefono e aprilo, consentendo l'installazione
+   da origini sconosciute.
+
+In alternativa apri la cartella con Android Studio e premi Run.
+
+Nota: è un APK di prova. Per installare una versione compilata in seguito può essere
+necessario disinstallare prima quella vecchia.
+
+## Uso in auto
+
+1. Inserisci l'adattatore nella presa OBD (di solito sotto il volante).
+2. Gira la chiave su quadro acceso (o avvia il motore).
+3. Adattatore classico: abbinalo prima dalle impostazioni Bluetooth di Android
+   (PIN di solito 1234 o 0000). Adattatore BLE: non abbinarlo, usa "Cerca adattatore BLE"
+   (fino ad Android 11 serve anche la localizzazione attiva).
+4. Apri l'app, premi Connetti e scegli l'adattatore.
+
+Non usare il telefono mentre guidi. Stacca l'adattatore se l'auto resta ferma a lungo.

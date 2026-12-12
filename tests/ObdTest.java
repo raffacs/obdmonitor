@@ -1,0 +1,70 @@
+import it.obdmonitor.obd.*;
+import java.util.*;
+import java.util.concurrent.*;
+
+/** Test della logica OBD, senza Android. */
+public class ObdTest {
+    static int checks;
+
+    static void check(Object got, Object want) {
+        checks++;
+        if (!Objects.equals(got, want)) throw new AssertionError("atteso " + want + ", ottenuto " + got);
+    }
+
+    static double pid(Pid p, String response) {
+        return p.decode(ObdParser.pidData(response, p.code, p.bytes));
+    }
+
+    public static void main(String[] args) throws Exception {
+        check(pid(Pid.RPM, "41 0C 1A F8\r\r"), 1726.0);
+        check(pid(Pid.SPEED, "SEARCHING...\r410D32\r"), 50.0);
+        check(pid(Pid.COOLANT, "41057B\r"), 83.0);
+        check(pid(Pid.MAF, "411001F4\r"), 5.0);
+        check(pid(Pid.STFT, "410680\r"), 0.0);
+        check(pid(Pid.VOLTAGE, "4142371A\r"), 14.106);
+        check(ObdParser.pidData("NO DATA\r", 0x0C, 2), null);
+        check(ObdParser.pidData("410C1A\r", 0x0C, 2), null);      // risposta troncata
+
+        Set<Integer> s = ObdParser.supported("4100BE3EA813\r", 0x00);
+        check(s.containsAll(Arrays.asList(0x01, 0x03, 0x04, 0x05, 0x0C, 0x0D, 0x20)), true);
+        check(s.contains(0x02), false);
+
+        // CAN: il secondo byte è il conteggio
+        check(ObdParser.dtcs("43020133D016\r", 0x43, true), Arrays.asList("P0133", "U1016"));
+        check(ObdParser.dtcs("4300\r", 0x43, true), Collections.emptyList());
+        // CAN su più righe
+        check(ObdParser.dtcs("00A\r0:430401334016\r1:8123C1000000\r", 0x43, true),
+                Arrays.asList("P0133", "C0016", "B0123", "U0100"));
+        // protocolli più vecchi: tre codici per riga, riempiti con zeri
+        check(ObdParser.dtcs("43013300000000\r43042000000000\r", 0x43, false),
+                Arrays.asList("P0133", "P0420"));
+
+        // sessione completa con l'adattatore simulato
+        final CompletableFuture<List<Pid>> ready = new CompletableFuture<>();
+        final CompletableFuture<Double> rpm = new CompletableFuture<>();
+        final CompletableFuture<List<String>> dtcs = new CompletableFuture<>();
+        final CompletableFuture<Boolean> cleared = new CompletableFuture<>();
+        final CompletableFuture<String> closed = new CompletableFuture<>();
+        Session session = new Session(new DemoTransport(), new Session.Listener() {
+            public void onStatus(String text) { }
+            public void onReady(List<Pid> pids) { ready.complete(pids); }
+            public void onValue(Pid p, Double v) { if (p == Pid.RPM) rpm.complete(v); }
+            public void onVoltage(String v) { }
+            public void onDtcs(List<String> a, List<String> b) { dtcs.complete(a); }
+            public void onCleared(boolean ok) { cleared.complete(ok); }
+            public void onClosed(String error) { closed.complete(String.valueOf(error)); }
+        });
+        session.start();
+        check(ready.get(10, TimeUnit.SECONDS).size(), 8);
+        double v = rpm.get(10, TimeUnit.SECONDS);
+        check(v >= 850 && v <= 3350, true);
+        session.requestDtcs();
+        check(dtcs.get(10, TimeUnit.SECONDS), Arrays.asList("P0301", "P0420"));
+        session.requestClear();
+        check(cleared.get(10, TimeUnit.SECONDS), true);
+        session.shutdown();
+        check(closed.get(10, TimeUnit.SECONDS), "null");
+
+        System.out.println("OK: " + checks + " controlli superati");
+    }
+}
