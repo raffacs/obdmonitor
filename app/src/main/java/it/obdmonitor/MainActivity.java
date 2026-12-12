@@ -2,8 +2,6 @@ package it.obdmonitor;
 
 import android.Manifest;
 import android.annotation.SuppressLint;
-import android.app.Activity;
-import android.app.AlertDialog;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothManager;
@@ -12,19 +10,19 @@ import android.bluetooth.le.ScanCallback;
 import android.bluetooth.le.ScanResult;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
-import android.widget.Button;
 import android.widget.GridLayout;
-import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
+
+import androidx.appcompat.app.AppCompatActivity;
+
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -39,11 +37,11 @@ import it.obdmonitor.obd.Session;
 import it.obdmonitor.obd.Transport;
 
 @SuppressLint("MissingPermission")
-public class MainActivity extends Activity {
+public class MainActivity extends AppCompatActivity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Map<Pid, TextView> values = new EnumMap<>(Pid.class);
     private Session session;
-    private Button connect, readErrors, clearErrors;
+    private MaterialButton connect, readErrors, clearErrors;
     private TextView status, voltage;
     private GridLayout grid;
 
@@ -51,46 +49,30 @@ public class MainActivity extends Activity {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
-        LinearLayout root = new LinearLayout(this);
-        root.setFitsSystemWindows(true);
-        root.setBackgroundColor(Color.rgb(16, 18, 22));
-        LinearLayout page = new LinearLayout(this);
-        page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(12), dp(12), dp(12), dp(12));
-        root.addView(page, new LinearLayout.LayoutParams(-1, -1));
+        setContentView(R.layout.activity_main);
+        connect = findViewById(R.id.connect);
+        readErrors = findViewById(R.id.read_errors);
+        clearErrors = findViewById(R.id.clear_errors);
+        status = findViewById(R.id.status);
+        voltage = findViewById(R.id.voltage);
+        grid = findViewById(R.id.grid);
 
-        connect = button("Connetti", v -> {
+        connect.setOnClickListener(v -> {
             if (session == null) chooseDevice();
             else session.shutdown();
         });
-        page.addView(connect);
-        status = text("Non connesso", 14, Color.LTGRAY);
-        page.addView(status);
-        voltage = text("Batteria: --", 18, Color.WHITE);
-        page.addView(voltage);
-
-        grid = new GridLayout(this);
-        grid.setColumnCount(2);
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(grid);
-        page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-
-        LinearLayout bottom = new LinearLayout(this);
-        readErrors = button("Leggi errori", v -> {
+        readErrors.setOnClickListener(v -> {
+            if (session == null) return;
             status.setText("Lettura errori...");
             session.requestDtcs();
         });
-        clearErrors = button("Cancella errori", v -> new AlertDialog.Builder(this)
+        clearErrors.setOnClickListener(v -> new MaterialAlertDialogBuilder(this)
                 .setTitle("Cancellare gli errori?")
                 .setMessage("Spegne la spia motore e azzera anche i dati di autodiagnosi (utili per la "
                         + "revisione). Fallo a motore spento, con il quadro acceso, e annota prima i codici.")
                 .setPositiveButton("Cancella", (d, w) -> { if (session != null) session.requestClear(); })
                 .setNegativeButton("Annulla", null)
                 .show());
-        bottom.addView(readErrors, new LinearLayout.LayoutParams(0, -2, 1));
-        bottom.addView(clearErrors, new LinearLayout.LayoutParams(0, -2, 1));
-        page.addView(bottom);
-        setContentView(root);
         setConnected(false);
     }
 
@@ -110,6 +92,7 @@ public class MainActivity extends Activity {
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
         // Fino ad Android 11 la posizione serve solo per la ricerca BLE.
         boolean granted = results.length > 0;
         for (int r : results) granted &= r == PackageManager.PERMISSION_GRANTED;
@@ -172,7 +155,7 @@ public class MainActivity extends Activity {
     }
 
     private void pick(String title, List<String> names, List<Runnable> actions) {
-        new AlertDialog.Builder(this)
+        new MaterialAlertDialogBuilder(this)
                 .setTitle(title)
                 .setItems(names.toArray(new String[0]), (d, i) -> actions.get(i).run())
                 .show();
@@ -207,14 +190,14 @@ public class MainActivity extends Activity {
             }
 
             @Override public void onVoltage(String volts) {
-                ui.post(() -> voltage.setText("Batteria: " + volts));
+                ui.post(() -> voltage.setText(volts));
             }
 
             @Override public void onDtcs(List<String> stored, List<String> pending) {
                 ui.post(() -> {
                     status.setText("Connesso");
                     if (isFinishing() || isDestroyed()) return;
-                    new AlertDialog.Builder(MainActivity.this)
+                    new MaterialAlertDialogBuilder(MainActivity.this)
                             .setTitle("Codici guasto")
                             .setMessage("Memorizzati: " + list(stored) + "\n\nIn attesa: " + list(pending))
                             .setPositiveButton("OK", null)
@@ -230,6 +213,7 @@ public class MainActivity extends Activity {
                 ui.post(() -> {
                     session = null;
                     setConnected(false);
+                    voltage.setText("--");
                     connect.setText("Connetti");
                     status.setText(error == null ? "Non connesso" : "Errore: " + error);
                 });
@@ -256,37 +240,15 @@ public class MainActivity extends Activity {
     }
 
     private void addTile(Pid pid) {
-        LinearLayout tile = new LinearLayout(this);
-        tile.setOrientation(LinearLayout.VERTICAL);
-        tile.setGravity(Gravity.CENTER);
-        tile.setPadding(dp(8), dp(12), dp(8), dp(12));
-        tile.setBackgroundColor(Color.rgb(34, 38, 46));
-        tile.addView(text(pid.label, 13, Color.LTGRAY));
-        TextView value = text("--", 34, Color.rgb(90, 220, 160));
-        tile.addView(value);
-        tile.addView(text(pid.unit, 12, Color.GRAY));
+        View tile = getLayoutInflater().inflate(R.layout.tile, grid, false);
+        ((TextView) tile.findViewById(R.id.label)).setText(pid.label);
+        ((TextView) tile.findViewById(R.id.unit)).setText(pid.unit);
         GridLayout.LayoutParams p = new GridLayout.LayoutParams(
                 GridLayout.spec(GridLayout.UNDEFINED), GridLayout.spec(GridLayout.UNDEFINED, 1f));
         p.width = 0;
         p.setMargins(dp(4), dp(4), dp(4), dp(4));
         grid.addView(tile, p);
-        values.put(pid, value);
-    }
-
-    private TextView text(String s, int sp, int color) {
-        TextView t = new TextView(this);
-        t.setText(s);
-        t.setTextSize(sp);
-        t.setTextColor(color);
-        t.setGravity(Gravity.CENTER);
-        return t;
-    }
-
-    private Button button(String label, View.OnClickListener click) {
-        Button b = new Button(this);
-        b.setText(label);
-        b.setOnClickListener(click);
-        return b;
+        values.put(pid, tile.findViewById(R.id.value));
     }
 
     private int dp(int v) {

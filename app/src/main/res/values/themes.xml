@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.ObdMonitor" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">#7ADBB0</item>
+        <item name="colorOnPrimary">#003825</item>
+        <item name="colorPrimaryContainer">#005138</item>
+        <item name="colorOnPrimaryContainer">#96F7CB</item>
+        <item name="colorSecondaryContainer">#354B41</item>
+        <item name="colorOnSecondaryContainer">#D0E8DB</item>
+        <item name="android:colorBackground">#0F1512</item>
+        <item name="colorSurface">#0F1512</item>
+        <item name="colorOnSurface">#DFE4DF</item>
+        <item name="colorOnSurfaceVariant">#BFC9C2</item>
+        <item name="colorOutline">#89938C</item>
+        <item name="colorSurfaceContainer">#1B211E</item>
+        <item name="colorSurfaceContainerHigh">#252B28</item>
+        <item name="colorSurfaceContainerHighest">#303633</item>
+        <item name="android:statusBarColor">#0F1512</item>
+        <item name="android:navigationBarColor">#0F1512</item>
+    </style>
+</resources>

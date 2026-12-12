@@ -13,7 +13,7 @@
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher"
         android:label="OBD Monitor"
-        android:theme="@android:style/Theme.Material.NoActionBar">
+        android:theme="@style/Theme.ObdMonitor">
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
