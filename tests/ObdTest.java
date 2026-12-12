@@ -15,6 +15,34 @@ public class ObdTest {
         return p.decode(ObdParser.pidData(response, p.code, p.bytes));
     }
 
+    static class FakeElm {
+        final java.io.ByteArrayOutputStream cmd = new java.io.ByteArrayOutputStream();
+        final ArrayDeque<Integer> reply = new ArrayDeque<>();
+        String protocol = "0";
+
+        final java.io.InputStream in = new java.io.InputStream() {
+            public int available() { return reply.size(); }
+            public int read() { return reply.isEmpty() ? -1 : reply.poll(); }
+        };
+
+        final java.io.OutputStream out = new java.io.OutputStream() {
+            public void write(int b) {
+                if (b != '\r') { cmd.write(b); return; }
+                String c = cmd.toString();
+                cmd.reset();
+                String r = "OK\r>";
+                if (c.startsWith("ATSP")) protocol = c.substring(4);
+                if (c.equals("0100")) {
+                    r = protocol.equals("0") ? "SEARCHING..."            // mai il prompt
+                            : protocol.equals("5") ? "BUS INIT: OK\r4100183B8000\r>" : "UNABLE TO CONNECT\r>";
+                }
+                if (c.isEmpty()) r = "STOPPED\r>";
+                if (c.equals("ATDPN")) r = "5\r>";
+                for (char x : r.toCharArray()) reply.add((int) x);
+            }
+        };
+    }
+
     public static void main(String[] args) throws Exception {
         check(pid(Pid.RPM, "41 0C 1A F8\r\r"), 1726.0);
         check(pid(Pid.SPEED, "SEARCHING...\r410D32\r"), 50.0);
@@ -71,6 +99,14 @@ public class ObdTest {
         // protocolli più vecchi: tre codici per riga, riempiti con zeri
         check(ObdParser.dtcs("43013300000000\r43042000000000\r", 0x43, false),
                 Arrays.asList("P0133", "P0420"));
+
+        // ricerca del protocollo: l'automatico non risponde mai, funziona solo il 5
+        FakeElm slow = new FakeElm();
+        Elm327 elm = new Elm327(slow.in, slow.out);
+        elm.searchTimeouts(100, 100);
+        check(elm.initialize(t -> { }).contains(0x0C), true);
+        check(slow.protocol, "5");
+        check(elm.trace().contains("0100 -> SEARCHING... [nessuna risposta completa"), true);
 
         // sessione completa con l'adattatore simulato
         final CompletableFuture<List<Pid>> ready = new CompletableFuture<>();

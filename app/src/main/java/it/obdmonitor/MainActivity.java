@@ -283,6 +283,8 @@ public class MainActivity extends AppCompatActivity {
 
             @Override public void onClosed(String error) {
                 ui.post(() -> {
+                    String trace = session == null ? "" : session.trace();
+                    if (error != null) showFailure(error, trace);
                     session = null;
                     setConnected(false);
                     voltage.setText("--");
@@ -293,6 +295,21 @@ public class MainActivity extends AppCompatActivity {
         });
         connect.setText("Disconnetti");
         session.start();
+    }
+
+    private void showFailure(String error, String trace) {
+        if (isFinishing() || isDestroyed()) return;
+        String report = "Errore: " + error + "\nTelefono: " + Build.MODEL + ", Android " + Build.VERSION.RELEASE
+                + "\n\n" + (trace.isEmpty() ? "Nessuna comunicazione con l'adattatore." : trace);
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Collegamento interrotto")
+                .setMessage(report + "\n\nControlla: quadro acceso (meglio a motore avviato), adattatore inserito "
+                        + "bene, nessun'altra app OBD aperta.")
+                .setPositiveButton("Condividi dettagli", (d, w) -> startActivity(Intent.createChooser(
+                        new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, report),
+                        "Condividi i dettagli")))
+                .setNegativeButton("Chiudi", null)
+                .show();
     }
 
     @Override protected void onDestroy() {

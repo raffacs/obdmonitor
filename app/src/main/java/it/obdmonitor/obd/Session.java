@@ -24,6 +24,13 @@ public final class Session extends Thread {
     private final Listener listener;
     private final ConcurrentLinkedQueue<Job> jobs = new ConcurrentLinkedQueue<>();
     private volatile boolean running = true;
+    private volatile Elm327 elm327;
+
+    /** Dialogo con l'adattatore, vuoto se il Bluetooth non si è collegato. */
+    public String trace() {
+        Elm327 e = elm327;
+        return e == null ? "" : e.trace();
+    }
 
     public Session(Transport transport, Listener listener) {
         this.transport = transport;
@@ -50,8 +57,8 @@ public final class Session extends Thread {
             listener.onStatus("Collegamento all'adattatore...");
             transport.open();
             Elm327 elm = new Elm327(transport.in(), transport.out());
-            listener.onStatus("Ricerca del protocollo dell'auto...");
-            Set<Integer> supported = elm.initialize();
+            elm327 = elm;
+            Set<Integer> supported = elm.initialize(listener::onStatus);
             List<Pid> pids = new ArrayList<>();
             for (Pid p : Pid.values()) {
                 int needed = p == Pid.BOOST ? Pid.MAP.code : p.code;
