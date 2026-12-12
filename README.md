@@ -3,6 +3,7 @@
 App Android per leggere i parametri dell'auto con un adattatore ELM327 Bluetooth (classico o BLE).
 
 - Giri, velocità, temperature, carico, farfalla e altri dati: compaiono solo quelli che la tua auto fornisce
+- Debimetro (MAF), pressione collettore (MAP) e pressione turbo calcolata (MAP meno atmosferica, fino a circa 1,5 bar)
 - Tensione della batteria
 - Lettura e cancellazione dei codici guasto del motore
 - Modalità demo per provarla senza auto

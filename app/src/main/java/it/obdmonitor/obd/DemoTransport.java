@@ -59,7 +59,7 @@ public final class DemoTransport implements Transport {
         switch (pid) {
             case 0x04: return hex(pid, (int) (30 + 150 * wave));
             case 0x05: return hex(pid, (int) Math.min(130, 60 + t));
-            case 0x0B: return hex(pid, (int) (30 + 60 * wave));
+            case 0x0B: return hex(pid, (int) (30 + 190 * wave));
             case 0x0C: int rpm = (int) (850 + 2500 * wave) * 4; return hex(pid, rpm >> 8, rpm & 0xFF);
             case 0x0D: return hex(pid, (int) (100 * wave));
             case 0x0F: return hex(pid, 65);

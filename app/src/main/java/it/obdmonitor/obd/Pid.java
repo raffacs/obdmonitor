@@ -9,8 +9,9 @@ public enum Pid {
     LOAD(0x04, "Carico motore", "%", 1, 0),
     THROTTLE(0x11, "Farfalla", "%", 1, 0),
     INTAKE_TEMP(0x0F, "Temp. aspirazione", "°C", 1, 0),
-    MAP(0x0B, "Pressione collettore", "kPa", 1, 0),
-    MAF(0x10, "Flusso aria", "g/s", 2, 1),
+    MAP(0x0B, "Pressione collettore (MAP)", "kPa", 1, 0),
+    BOOST(-1, "Pressione turbo (calcolata)", "bar", 0, 2),
+    MAF(0x10, "Debimetro (MAF)", "g/s", 2, 1),
     TIMING(0x0E, "Anticipo", "°", 1, 1),
     FUEL_LEVEL(0x2F, "Carburante", "%", 1, 0),
     FUEL_RATE(0x5E, "Consumo", "L/h", 2, 1),
@@ -33,6 +34,11 @@ public enum Pid {
         this.unit = unit;
         this.bytes = bytes;
         this.decimals = decimals;
+    }
+
+    /** Sovralimentazione in bar: MAP meno pressione atmosferica (101,3 kPa se l'auto non la fornisce). */
+    public static Double boost(Double map, Double baro) {
+        return map == null ? null : (map - (baro == null ? 101.3 : baro)) / 100;
     }
 
     public double decode(int[] d) {

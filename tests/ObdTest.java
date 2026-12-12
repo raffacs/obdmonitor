@@ -25,6 +25,9 @@ public class ObdTest {
         check(ObdParser.pidData("NO DATA\r", 0x0C, 2), null);
         check(ObdParser.pidData("410C1A\r", 0x0C, 2), null);      // risposta troncata
 
+        check(Pid.boost(201.0, 101.0), 1.0);
+        check(Pid.boost(null, 101.0), null);
+
         Set<Integer> s = ObdParser.supported("4100BE3EA813\r", 0x00);
         check(s.containsAll(Arrays.asList(0x01, 0x03, 0x04, 0x05, 0x0C, 0x0D, 0x20)), true);
         check(s.contains(0x02), false);
@@ -55,7 +58,7 @@ public class ObdTest {
             public void onClosed(String error) { closed.complete(String.valueOf(error)); }
         });
         session.start();
-        check(ready.get(10, TimeUnit.SECONDS).size(), 8);
+        check(ready.get(10, TimeUnit.SECONDS).size(), 9);
         double v = rpm.get(10, TimeUnit.SECONDS);
         check(v >= 850 && v <= 3350, true);
         session.requestDtcs();

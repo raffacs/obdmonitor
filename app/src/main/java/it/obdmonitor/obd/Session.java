@@ -53,15 +53,23 @@ public final class Session extends Thread {
             listener.onStatus("Ricerca del protocollo dell'auto...");
             Set<Integer> supported = elm.initialize();
             List<Pid> pids = new ArrayList<>();
-            for (Pid p : Pid.values()) if (supported.contains(p.code)) pids.add(p);
+            for (Pid p : Pid.values()) {
+                int needed = p == Pid.BOOST ? Pid.MAP.code : p.code;
+                if (supported.contains(needed)) pids.add(p);
+            }
             listener.onReady(pids);
             listener.onStatus("Connesso");
+            Double map = null;
+            Double baro = supported.contains(Pid.BARO.code) ? elm.read(Pid.BARO) : null;
             while (running) {
                 listener.onVoltage(elm.batteryVoltage());
                 runJobs(elm);
                 for (Pid p : pids) {
                     if (!running) break;
-                    listener.onValue(p, elm.read(p));
+                    Double value = p == Pid.BOOST ? Pid.boost(map, baro) : elm.read(p);
+                    if (p == Pid.MAP) map = value;
+                    if (p == Pid.BARO) baro = value;
+                    listener.onValue(p, value);
                     runJobs(elm);
                 }
                 Thread.sleep(50);
