@@ -28,6 +28,36 @@ public class ObdTest {
         check(Pid.boost(201.0, 101.0), 1.0);
         check(Pid.boost(null, 101.0), null);
 
+        AnomalyDetector det = new AnomalyDetector();
+        check(det.check(Pid.COOLANT, 115.0), null);
+        check(det.check(Pid.COOLANT, 115.0), null);
+        check(det.check(Pid.COOLANT, 115.0), "Temp. liquido 115 °C: temperatura troppo alta");
+        check(det.check(Pid.COOLANT, 116.0), null);                 // non si ripete
+        for (int i = 0; i < 3; i++) check(det.check(Pid.COOLANT, 90.0), null);
+        det.check(Pid.COOLANT, 115.0);
+        det.check(Pid.COOLANT, 115.0);
+        check(det.check(Pid.COOLANT, 115.0) != null, true);         // nuovo episodio
+        det.check(Pid.RPM, 800.0);
+        det.checkVoltage("12.0V");
+        det.checkVoltage("12.0V");
+        check(det.checkVoltage("12.0V"), "Batteria 12.0 V: a motore acceso, possibile problema di ricarica");
+        det.check(Pid.MAF, 5.0);
+        for (int i = 0; i < 4; i++) check(det.check(Pid.MAF, null), null);
+        check(det.check(Pid.MAF, null), "Debimetro (MAF): il sensore ha smesso di rispondere");
+        det.check(Pid.RPM, null);                                   // quadro spento: niente allarmi
+        det.check(Pid.LOAD, 10.0);
+        for (int i = 0; i < 9; i++) check(det.check(Pid.LOAD, null), null);
+
+        java.io.File f = java.io.File.createTempFile("log", ".txt");
+        AnomalyLog log = new AnomalyLog(f);
+        log.add(0, "prima");
+        log.add(1000, "seconda");
+        check(new AnomalyLog(f).entries(), log.entries());
+        check(log.entries().get(0).endsWith("\nseconda"), true);
+        log.clear();
+        check(new AnomalyLog(f).entries().size(), 0);
+        f.delete();
+
         Set<Integer> s = ObdParser.supported("4100BE3EA813\r", 0x00);
         check(s.containsAll(Arrays.asList(0x01, 0x03, 0x04, 0x05, 0x0C, 0x0D, 0x20)), true);
         check(s.contains(0x02), false);

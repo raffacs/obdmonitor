@@ -16,13 +16,18 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
 import android.view.WindowManager;
+import android.widget.ArrayAdapter;
 import android.widget.GridLayout;
+import android.widget.ListView;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.tabs.TabLayout;
+
+import java.io.File;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -31,6 +36,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+import it.obdmonitor.obd.AnomalyDetector;
+import it.obdmonitor.obd.AnomalyLog;
 import it.obdmonitor.obd.DemoTransport;
 import it.obdmonitor.obd.Pid;
 import it.obdmonitor.obd.Session;
@@ -44,6 +51,11 @@ public class MainActivity extends AppCompatActivity {
     private MaterialButton connect, readErrors, clearErrors;
     private TextView status, voltage;
     private GridLayout grid;
+    private AnomalyLog log;
+    private AnomalyDetector detector;
+    private ArrayAdapter<String> logAdapter;
+    private TabLayout tabs;
+    private boolean demo;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -74,6 +86,58 @@ public class MainActivity extends AppCompatActivity {
                 .setNegativeButton("Annulla", null)
                 .show());
         setConnected(false);
+        setupLog();
+    }
+
+    // ---------- registro anomalie ----------
+
+    private void setupLog() {
+        log = new AnomalyLog(new File(getFilesDir(), "anomalie.txt"));
+        logAdapter = new ArrayAdapter<>(this, R.layout.log_item, log.entries());
+        ListView list = findViewById(R.id.log_list);
+        list.setAdapter(logAdapter);
+        list.setEmptyView(findViewById(R.id.log_empty));
+        tabs = findViewById(R.id.tabs);
+        View data = findViewById(R.id.data_panel);
+        View panel = findViewById(R.id.log_panel);
+        tabs.addOnTabSelectedListener(new TabLayout.OnTabSelectedListener() {
+            @Override public void onTabSelected(TabLayout.Tab tab) {
+                data.setVisibility(tab.getPosition() == 0 ? View.VISIBLE : View.GONE);
+                panel.setVisibility(tab.getPosition() == 1 ? View.VISIBLE : View.GONE);
+            }
+
+            @Override public void onTabUnselected(TabLayout.Tab tab) { }
+            @Override public void onTabReselected(TabLayout.Tab tab) { }
+        });
+        findViewById(R.id.share_log).setOnClickListener(v -> {
+            if (log.entries().isEmpty()) return;
+            Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_SUBJECT, "Anomalie OBD Monitor")
+                    .putExtra(Intent.EXTRA_TEXT, String.join("\n\n", log.entries()));
+            startActivity(Intent.createChooser(send, "Condividi il registro"));
+        });
+        findViewById(R.id.clear_log).setOnClickListener(v -> new MaterialAlertDialogBuilder(this)
+                .setTitle("Svuotare il registro?")
+                .setMessage("Le anomalie registrate vengono eliminate. I codici guasto in centralina restano.")
+                .setPositiveButton("Svuota", (d, w) -> {
+                    log.clear();
+                    refreshLog();
+                })
+                .setNegativeButton("Annulla", null)
+                .show());
+        refreshLog();
+    }
+
+    private void record(String message) {
+        if (message == null) return;
+        log.add(System.currentTimeMillis(), demo ? "[DEMO] " + message : message);
+        refreshLog();
+    }
+
+    private void refreshLog() {
+        logAdapter.notifyDataSetChanged();
+        int n = log.entries().size();
+        tabs.getTabAt(1).setText(n == 0 ? "Anomalie" : "Anomalie (" + n + ")");
     }
 
     // ---------- scelta dell'adattatore ----------
@@ -167,6 +231,8 @@ public class MainActivity extends AppCompatActivity {
         if (session != null) return;
         grid.removeAllViews();
         values.clear();
+        detector = new AnomalyDetector();
+        demo = transport instanceof DemoTransport;
         session = new Session(transport, new Session.Listener() {
             // le chiamate arrivano dal thread di lettura
 
@@ -183,6 +249,7 @@ public class MainActivity extends AppCompatActivity {
 
             @Override public void onValue(Pid pid, Double value) {
                 ui.post(() -> {
+                    record(detector.check(pid, value));
                     TextView v = values.get(pid);
                     if (v != null) v.setText(value == null ? "--"
                             : String.format(Locale.getDefault(), "%." + pid.decimals + "f", value));
@@ -190,12 +257,17 @@ public class MainActivity extends AppCompatActivity {
             }
 
             @Override public void onVoltage(String volts) {
-                ui.post(() -> voltage.setText(volts));
+                ui.post(() -> {
+                    voltage.setText(volts);
+                    record(detector.checkVoltage(volts));
+                });
             }
 
             @Override public void onDtcs(List<String> stored, List<String> pending) {
                 ui.post(() -> {
                     status.setText("Connesso");
+                    if (!stored.isEmpty()) record("Codici guasto memorizzati: " + list(stored));
+                    if (!pending.isEmpty()) record("Codici guasto in attesa: " + list(pending));
                     if (isFinishing() || isDestroyed()) return;
                     new MaterialAlertDialogBuilder(MainActivity.this)
                             .setTitle("Codici guasto")

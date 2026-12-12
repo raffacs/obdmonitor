@@ -58,7 +58,7 @@ public final class DemoTransport implements Transport {
         int pid = Integer.parseInt(cmd.substring(2), 16);
         switch (pid) {
             case 0x04: return hex(pid, (int) (30 + 150 * wave));
-            case 0x05: return hex(pid, (int) Math.min(130, 60 + t));
+            case 0x05: return hex(pid, t > 4 && t < 15 ? 155 : (int) Math.min(130, 60 + t));   // simula un surriscaldamento
             case 0x0B: return hex(pid, (int) (30 + 190 * wave));
             case 0x0C: int rpm = (int) (850 + 2500 * wave) * 4; return hex(pid, rpm >> 8, rpm & 0xFF);
             case 0x0D: return hex(pid, (int) (100 * wave));

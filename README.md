@@ -6,7 +6,9 @@ App Android per leggere i parametri dell'auto con un adattatore ELM327 Bluetooth
 - Debimetro (MAF), pressione collettore (MAP) e pressione turbo calcolata (MAP meno atmosferica, fino a circa 1,5 bar)
 - Tensione della batteria
 - Lettura e cancellazione dei codici guasto del motore
-- Modalità demo per provarla senza auto
+- Modalità demo per provarla senza auto (simula anche un surriscaldamento)
+- Scheda Anomalie: registra con data e ora i valori fuori soglia (temperature, batteria, MAF, MAP,
+  correzioni carburante), i sensori che smettono di rispondere e i codici guasto letti
 
 Richiede Android 7 o successivo.
 
