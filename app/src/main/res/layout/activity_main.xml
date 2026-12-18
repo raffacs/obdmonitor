@@ -126,6 +126,13 @@
                 android:text="Condividi" />
 
             <com.google.android.material.button.MaterialButton
+                android:id="@+id/share_diag"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Diagnostica" />
+
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/clear_log"
                 style="@style/Widget.Material3.Button.TextButton"
                 android:layout_width="wrap_content"

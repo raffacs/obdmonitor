@@ -14,6 +14,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.ArrayAdapter;
@@ -46,7 +47,13 @@ import it.obdmonitor.obd.Transport;
 @SuppressLint("MissingPermission")
 public class MainActivity extends AppCompatActivity {
     private final Handler ui = new Handler(Looper.getMainLooper());
+    /** Dopo una lettura mancata il tile tiene l'ultimo valore, in grigio, per questo tempo. */
+    private static final long STALE_MS = 3000;
+    private static final float STALE_ALPHA = 0.4f;
+
     private final Map<Pid, TextView> values = new EnumMap<>(Pid.class);
+    private final Map<Pid, Long> lastValid = new EnumMap<>(Pid.class);
+    private String lastReport = "";             // diagnostica dell'ultimo collegamento chiuso
     private Session session;
     private MaterialButton connect, readErrors, clearErrors;
     private TextView status, voltage;
@@ -115,6 +122,18 @@ public class MainActivity extends AppCompatActivity {
                     .putExtra(Intent.EXTRA_SUBJECT, "Anomalie OBD Monitor")
                     .putExtra(Intent.EXTRA_TEXT, String.join("\n\n", log.entries()));
             startActivity(Intent.createChooser(send, "Condividi il registro"));
+        });
+        findViewById(R.id.share_diag).setOnClickListener(v -> {
+            String report = session != null ? session.diagnostics() : lastReport;
+            if (report.isEmpty()) {
+                status.setText("Nessuna diagnostica: collegati prima all'adattatore");
+                return;
+            }
+            Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_SUBJECT, "Diagnostica OBD Monitor")
+                    .putExtra(Intent.EXTRA_TEXT, "Telefono: " + Build.MODEL + ", Android " + Build.VERSION.RELEASE
+                            + "\n\n" + report);
+            startActivity(Intent.createChooser(send, "Condividi la diagnostica"));
         });
         findViewById(R.id.clear_log).setOnClickListener(v -> new MaterialAlertDialogBuilder(this)
                 .setTitle("Svuotare il registro?")
@@ -231,6 +250,7 @@ public class MainActivity extends AppCompatActivity {
         if (session != null) return;
         grid.removeAllViews();
         values.clear();
+        lastValid.clear();
         detector = new AnomalyDetector();
         demo = transport instanceof DemoTransport;
         session = new Session(transport, new Session.Listener() {
@@ -250,9 +270,7 @@ public class MainActivity extends AppCompatActivity {
             @Override public void onValue(Pid pid, Double value) {
                 ui.post(() -> {
                     record(detector.check(pid, value));
-                    TextView v = values.get(pid);
-                    if (v != null) v.setText(value == null ? "--"
-                            : String.format(Locale.getDefault(), "%." + pid.decimals + "f", value));
+                    showValue(pid, value);
                 });
             }
 
@@ -284,6 +302,7 @@ public class MainActivity extends AppCompatActivity {
             @Override public void onClosed(String error) {
                 ui.post(() -> {
                     String trace = session == null ? "" : session.trace();
+                    if (session != null) lastReport = session.diagnostics();
                     if (error != null) showFailure(error, trace);
                     session = null;
                     setConnected(false);
@@ -295,6 +314,26 @@ public class MainActivity extends AppCompatActivity {
         });
         connect.setText("Disconnetti");
         session.start();
+    }
+
+    /** Una lettura mancata non svuota subito il tile: tiene l'ultimo valore, in grigio, per STALE_MS. */
+    private void showValue(Pid pid, Double value) {
+        TextView v = values.get(pid);
+        if (v == null) return;
+        long now = SystemClock.elapsedRealtime();
+        if (value != null) {
+            v.setText(String.format(Locale.getDefault(), "%." + pid.decimals + "f", value));
+            v.setAlpha(1f);
+            lastValid.put(pid, now);
+            return;
+        }
+        Long last = lastValid.get(pid);
+        if (last != null && now - last <= STALE_MS) {
+            v.setAlpha(STALE_ALPHA);
+        } else {
+            v.setText("--");
+            v.setAlpha(1f);
+        }
     }
 
     private void showFailure(String error, String trace) {

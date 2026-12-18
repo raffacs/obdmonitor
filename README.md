@@ -7,6 +7,9 @@ App Android per leggere i parametri dell'auto con un adattatore ELM327 Bluetooth
 - Tensione della batteria
 - Lettura e cancellazione dei codici guasto del motore
 - Modalità demo per provarla senza auto (simula anche un surriscaldamento)
+- Se un valore manca per una lettura, il tile tiene l'ultimo valore in grigio per 3 secondi invece di svuotarsi
+- Scarta le letture impossibili di velocità, giri e temperature (es. 90 km/h che diventano 12 in un secondo)
+- Scheda Anomalie > Diagnostica: condivide quante letture riescono e le risposte dell'adattatore quando non sono valide
 - Scheda Anomalie: registra con data e ora i valori fuori soglia (temperature, batteria, MAF, MAP,
   correzioni carburante), i sensori che smettono di rispondere e i codici guasto letti
 

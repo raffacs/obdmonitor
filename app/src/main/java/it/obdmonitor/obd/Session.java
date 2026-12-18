@@ -25,11 +25,19 @@ public final class Session extends Thread {
     private final ConcurrentLinkedQueue<Job> jobs = new ConcurrentLinkedQueue<>();
     private volatile boolean running = true;
     private volatile Elm327 elm327;
+    private final ValueFilter filter = new ValueFilter();
 
     /** Dialogo con l'adattatore, vuoto se il Bluetooth non si è collegato. */
     public String trace() {
         Elm327 e = elm327;
         return e == null ? "" : e.trace();
+    }
+
+    /** Esito delle letture, valori scartati e dialogo con l'adattatore; vuoto se non si è collegato. */
+    public String diagnostics() {
+        Elm327 e = elm327;
+        if (e == null) return "";
+        return e.stats() + "\n" + filter.summary() + "\nDialogo con l'adattatore (comandi più recenti):\n" + e.trace();
     }
 
     public Session(Transport transport, Listener listener) {
@@ -73,7 +81,8 @@ public final class Session extends Thread {
                 runJobs(elm);
                 for (Pid p : pids) {
                     if (!running) break;
-                    Double value = p == Pid.BOOST ? Pid.boost(map, baro) : elm.read(p);
+                    Double value = p == Pid.BOOST ? Pid.boost(map, baro)
+                            : filter.filter(p, elm.read(p), System.currentTimeMillis());
                     if (p == Pid.MAP) map = value;
                     if (p == Pid.BARO) baro = value;
                     listener.onValue(p, value);

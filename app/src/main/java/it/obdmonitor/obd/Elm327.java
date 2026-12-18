@@ -6,8 +6,11 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.EnumMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 
@@ -23,14 +26,19 @@ public final class Elm327 {
      * cloni si blocca, infine K-line e J1850.
      */
     private static final String[] PROTOCOLS = {"6", "7", "8", "9", "0", "5", "4", "3", "1", "2"};
-    private static final int TRACE_LINES = 150;
+    private static final int TRACE_LINES = 400;
+    private static final int FAILURE_LINES = 60;
     private static final int MAX_DROPS = 3;
+    private static final int OK = 0, NO_DATA = 1, TIMEOUT = 2, UNREADABLE = 3;
 
     private InputStream in;
     private OutputStream out;
     private Transport transport;                // serve solo per ricollegarsi
     long reconnectPauseMs = 3000;
     private final Deque<String> trace = new ArrayDeque<>();
+    private final Deque<String> failures = new ArrayDeque<>();      // letture non valide, con la risposta
+    private final Map<Pid, int[]> stats = new EnumMap<>(Pid.class);  // per parametro: ok, nessun dato, timeout, illeggibili
+    private final long started = System.currentTimeMillis();
     private boolean can;
     private int timeouts;
     long autoSearchMs = 30000;
@@ -105,8 +113,46 @@ public final class Elm327 {
 
     private void log(String cmd, String reply) {
         synchronized (trace) {
-            trace.add(cmd + " -> " + reply.trim().replaceAll("[\r\n]+", " | "));
+            trace.add(elapsed() + cmd + " -> " + clean(reply));
             while (trace.size() > TRACE_LINES) trace.removeFirst();
+        }
+    }
+
+    private String elapsed() {
+        return String.format(Locale.ROOT, "[%.1fs] ", (System.currentTimeMillis() - started) / 1000.0);
+    }
+
+    private static String clean(String reply) {
+        return reply.trim().replaceAll("[\r\n]+", " | ");
+    }
+
+    /** Conta l'esito di una lettura; reply è la risposta quando la lettura non è valida. */
+    private void count(Pid pid, int outcome, String reply) {
+        synchronized (trace) {
+            stats.computeIfAbsent(pid, k -> new int[4])[outcome]++;
+            if (outcome == OK) return;
+            failures.add(elapsed() + pid.label + ": " + (outcome == TIMEOUT ? "nessuna risposta" : clean(reply)));
+            while (failures.size() > FAILURE_LINES) failures.removeFirst();
+        }
+    }
+
+    /**
+     * Quante letture di ogni parametro sono andate a buon fine e perché le altre no, più le ultime
+     * risposte non valide. Serve a capire perché un valore compare e scompare.
+     */
+    public String stats() {
+        synchronized (trace) {
+            StringBuilder sb = new StringBuilder("Letture per parametro:\n");
+            for (Map.Entry<Pid, int[]> e : stats.entrySet()) {
+                int[] n = e.getValue();
+                sb.append(String.format(Locale.ROOT, "%s: %d ok, %d nessun dato, %d timeout, %d illeggibili\n",
+                        e.getKey().label, n[OK], n[NO_DATA], n[TIMEOUT], n[UNREADABLE]));
+            }
+            if (!failures.isEmpty()) {
+                sb.append("\nUltime letture non valide (tempo dall'avvio, parametro, risposta):\n");
+                for (String f : failures) sb.append(f).append('\n');
+            }
+            return sb.toString();
         }
     }
 
@@ -194,11 +240,17 @@ public final class Elm327 {
             r = command(String.format("01%02X", pid.code), 5000);
             timeouts = 0;
         } catch (Timeout e) {
+            count(pid, TIMEOUT, null);
             if (++timeouts >= 3) throw e;           // un singolo ritardo non chiude il collegamento
             return null;
         }
         int[] data = ObdParser.pidData(r, pid.code, pid.bytes);
-        return data == null ? null : pid.decode(data);
+        if (data == null) {
+            count(pid, r.contains("NO DATA") ? NO_DATA : UNREADABLE, r);
+            return null;
+        }
+        count(pid, OK, null);
+        return pid.decode(data);
     }
 
     /** Tensione misurata dall'adattatore sulla presa OBD, es. "14.1V". */

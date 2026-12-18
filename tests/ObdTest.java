@@ -21,6 +21,7 @@ public class ObdTest {
         String protocol = "0";
         String works = "5";
         String dropOn = "";
+        String pidReply;                 // risposta ai comandi 01xx dopo l'inizializzazione
         boolean broken;
 
         final java.io.InputStream in = new java.io.InputStream() {
@@ -44,6 +45,7 @@ public class ObdTest {
                     r = protocol.equals("0") ? "SEARCHING..."            // mai il prompt
                             : protocol.equals(works) ? "BUS INIT: OK\r4100183B8000\r>" : "UNABLE TO CONNECT\r>";
                 }
+                if (pidReply != null && c.startsWith("01") && !c.equals("0100")) r = pidReply + "\r>";
                 if (c.isEmpty()) r = "STOPPED\r>";
                 if (c.equals("ATDPN")) r = "5\r>";
                 for (char x : r.toCharArray()) reply.add((int) x);
@@ -108,6 +110,32 @@ public class ObdTest {
         check(ObdParser.dtcs("43013300000000\r43042000000000\r", 0x43, false),
                 Arrays.asList("P0133", "P0420"));
 
+        // filtro: scarta i salti impossibili, accetta quelli che si ripetono
+        ValueFilter vf = new ValueFilter();
+        long now = 0;
+        check(vf.filter(Pid.SPEED, 90.0, now += 1000), 90.0);
+        check(vf.filter(Pid.SPEED, 88.0, now += 1000), 88.0);
+        check(vf.filter(Pid.SPEED, 12.0, now += 1000), null);          // 90 -> 12 in un secondo
+        check(vf.filter(Pid.SPEED, 87.0, now += 1000), 87.0);          // torna normale: la serie riparte
+        check(vf.filter(Pid.SPEED, 29.0, now += 200), null);         // letture ravvicinate: il limite resta stretto
+        check(vf.filter(Pid.SPEED, 30.0, now += 200), null);
+        check(vf.filter(Pid.SPEED, 31.0, now += 200), 31.0);         // tre letture coerenti: è il nuovo valore
+        check(vf.filter(Pid.SPEED, 90.0, now += 3000), 90.0);        // dopo 3 s 31 -> 90 è credibile
+        check(vf.filter(Pid.SPEED, null, now += 1000), null);          // nessuna lettura: resta nessuna lettura
+        check(vf.filter(Pid.COOLANT, 88.0, now += 1000), 88.0);
+        check(vf.filter(Pid.COOLANT, -39.0, now += 1000), null);
+        check(vf.filter(Pid.COOLANT, 89.0, now += 1000), 89.0);
+        check(vf.filter(Pid.RPM, 1700.0, now += 1000), 1700.0);
+        check(vf.filter(Pid.RPM, 5915.0, now += 1000), null);          // +4200 giri in un secondo
+        check(vf.filter(Pid.RPM, 1750.0, now += 1000), 1750.0);
+        check(vf.filter(Pid.RPM, 3200.0, now += 1000), 3200.0);        // accelerata vera: passa
+        check(vf.filter(Pid.LOAD, 100.0, now += 1000), 100.0);         // non filtrato
+        check(vf.filter(Pid.LOAD, 0.0, now += 100), 0.0);
+        check(vf.summary().contains("Velocità: 4"), true);
+        check(vf.summary().contains("Temp. liquido: 1"), true);
+        check(vf.summary().contains("Giri motore: 1"), true);
+        check(vf.summary().contains("Velocità: letto 12, ultimo valido 88"), true);
+
         // ricerca del protocollo: l'automatico non risponde mai, funziona solo il 5
         FakeElm slow = new FakeElm();
         Elm327 elm = new Elm327(slow.in, slow.out);
@@ -115,6 +143,17 @@ public class ObdTest {
         check(elm.initialize(t -> { }).contains(0x0C), true);
         check(slow.protocol, "5");
         check(elm.trace().contains("0100 -> SEARCHING... [nessuna risposta completa"), true);
+
+        // letture: l'esito di ognuna viene contato, con la risposta quando non è valida
+        slow.pidReply = "NO DATA";
+        check(elm.read(Pid.RPM), null);
+        slow.pidReply = "CAN ERROR";
+        check(elm.read(Pid.RPM), null);
+        slow.pidReply = "410C1AF8";
+        check(elm.read(Pid.RPM), 1726.0);
+        check(elm.stats().contains("Giri motore: 1 ok, 1 nessun dato, 0 timeout, 1 illeggibili"), true);
+        check(elm.stats().contains("Giri motore: CAN ERROR"), true);
+        check(elm.trace().contains("010C -> 410C1AF8"), true);
 
         // il collegamento cade sul primo protocollo: ci si ricollega e si prova il successivo
         final FakeElm flaky = new FakeElm();
@@ -152,6 +191,9 @@ public class ObdTest {
         check(ready.get(10, TimeUnit.SECONDS).size(), 9);
         double v = rpm.get(10, TimeUnit.SECONDS);
         check(v >= 850 && v <= 3350, true);
+        String diag = session.diagnostics();
+        check(diag.contains("Letture per parametro") && diag.contains("Giri motore: "), true);
+        check(diag.contains("Letture scartate") && diag.contains("Dialogo con l'adattatore"), true);
         session.requestDtcs();
         check(dtcs.get(10, TimeUnit.SECONDS), Arrays.asList("P0301", "P0420"));
         session.requestClear();
